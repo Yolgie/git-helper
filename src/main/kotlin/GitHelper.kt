@@ -4,6 +4,7 @@ import java.io.FileOutputStream
 import java.io.PrintStream
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import kotlin.system.exitProcess
 
 data class GitStatus(
     val path: String,
@@ -178,14 +179,38 @@ class GitHelper(private val executor: CommandExecutor = ProcessCommandExecutor()
             }
         }
     }
+
+    fun branchesAll(baseDir: String = ".", onlyMain: Boolean = false, onlyNotMain: Boolean = false) {
+        val repos = findGitRepos(File(baseDir))
+
+        println("=== Git Repository Branches ===")
+        repos.forEach { repo ->
+            val branch = getCurrentBranch(repo)
+            val isMain = branch != null && branch in MAIN_BRANCHES
+            if (onlyMain && !isMain) return@forEach
+            if (onlyNotMain && isMain) return@forEach
+            println("\n🌿 ${repo.name} (${repo.absolutePath})")
+            println("   Branch: ${branch ?: "unknown"}")
+        }
+    }
+
+    companion object {
+        val MAIN_BRANCHES = setOf("main", "master")
+    }
 }
 
 fun main(args: Array<String>) {
     // Always write UTF-8, regardless of platform/locale defaults (e.g. Windows consoles, POSIX locale).
     System.setOut(PrintStream(FileOutputStream(FileDescriptor.out), true, Charsets.UTF_8))
+    val exitCode = runCli(args)
+    if (exitCode != 0) exitProcess(exitCode)
+}
 
-    val helper = GitHelper()
-    val baseDir = if (args.size > 1) args[1] else "."
+/** Parses arguments and runs a command. Returns the process exit code. */
+fun runCli(args: Array<String>, helper: GitHelper = GitHelper()): Int {
+    val rest = args.drop(1)
+    val flags = rest.filter { it.startsWith("--") }
+    val baseDir = rest.firstOrNull { !it.startsWith("--") } ?: "."
 
     when (args.getOrNull(0)) {
         "status" -> helper.statusAll(baseDir)
@@ -193,15 +218,33 @@ fun main(args: Array<String>) {
         "push" -> helper.pushAll(baseDir)
         "uncommitted" -> helper.uncommittedFiles(baseDir)
         "unpushed" -> helper.unpushedCommits(baseDir)
+        "branches" -> {
+            val onlyMain = "--main" in flags
+            val onlyNotMain = "--not-main" in flags
+            if (onlyMain && onlyNotMain) {
+                println("❌ Error: --main and --not-main are mutually exclusive")
+                return 1
+            }
+            helper.branchesAll(baseDir, onlyMain, onlyNotMain)
+        }
         else -> {
-            println("Usage: ./gradlew run --args=\"<command> [base_directory]\"")
-            println("Commands:")
-            println("  status      - Show status of all Git repositories")
-            println("  fetch       - Fetch all repositories")
-            println("  push        - Push all repositories (skips repos with uncommitted changes)")
-            println("  uncommitted - Show repositories with uncommitted changes")
-            println("  unpushed    - Show repositories with unpushed commits")
-            println("\nExample: ./gradlew run --args=\"status ~/workspace\"")
+            printUsage()
+            return if (args.isEmpty()) 0 else 1
         }
     }
+    return 0
+}
+
+private fun printUsage() {
+    println("Usage: git-helper <command> [base_directory] [options]")
+    println("Commands:")
+    println("  status      - Show status of all Git repositories")
+    println("  fetch       - Fetch all repositories")
+    println("  push        - Push all repositories (skips repos with uncommitted changes)")
+    println("  uncommitted - Show repositories with uncommitted changes")
+    println("  unpushed    - Show repositories with unpushed commits")
+    println("  branches    - Show the current branch of each repository")
+    println("                --main      only repos on main/master")
+    println("                --not-main  only repos not on main/master")
+    println("\nExample: git-helper status ~/workspace")
 }
