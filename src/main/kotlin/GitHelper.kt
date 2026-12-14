@@ -1,4 +1,7 @@
 import java.io.File
+import java.io.FileDescriptor
+import java.io.FileOutputStream
+import java.io.PrintStream
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
@@ -178,6 +181,9 @@ class GitHelper(private val executor: CommandExecutor = ProcessCommandExecutor()
 }
 
 fun main(args: Array<String>) {
+    // Always write UTF-8, regardless of platform/locale defaults (e.g. Windows consoles, POSIX locale).
+    System.setOut(PrintStream(FileOutputStream(FileDescriptor.out), true, Charsets.UTF_8))
+
     val helper = GitHelper()
     val baseDir = if (args.size > 1) args[1] else "."
 
